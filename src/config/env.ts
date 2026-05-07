@@ -3,6 +3,8 @@ import { z } from "zod";
 
 config();
 
+const booleanString = z.string().optional().transform((val) => val === 'true');
+
 const envSchema = z.object({
   PORT: z.coerce.number().default(3000),
   DATABASE_URL: z.string().min(1),
@@ -11,6 +13,25 @@ const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "production", "test"])
     .default("development"),
+
+  // ── Bot Toggles (default: off) ──────────────────────────────────────────
+  WHATSAPP_BOT: booleanString,
+  TELEGRAM_BOT: booleanString,
+
+  // ── Meta WhatsApp Cloud API (wajib jika WHATSAPP_BOT=true) ──────────────
+  META_VERIFY_TOKEN: z.string().optional(),
+  META_ACCESS_TOKEN: z.string().optional(),
+  META_PHONE_NUMBER_ID: z.string().optional(),
+  META_APP_SECRET: z.string().optional(),
+
+  // ── Telegram Bot API (wajib jika TELEGRAM_BOT=true) ─────────────────────
+  TELEGRAM_BOT_TOKEN: z.string().optional(),
+
+  // ── AI Integration (Vendor Agnostic) ────────────────────────────────────
+  USE_AI: booleanString,
+  AI_API_KEY: z.string().optional(),
+  AI_MODEL: z.string().default('auto'),
+  AI_BASE_URL: z.string().default("https://api.openai.com/v1"),
 });
 
 const result = envSchema.safeParse(process.env);
@@ -21,5 +42,26 @@ if (!result.success) {
   process.exit(1);
 }
 
-export const env = result.data;
+const env = result.data;
+
+// ── Runtime conditional validation ──────────────────────────────────────────
+if (env.WHATSAPP_BOT) {
+  const missing = (
+    ['META_VERIFY_TOKEN', 'META_ACCESS_TOKEN', 'META_PHONE_NUMBER_ID', 'META_APP_SECRET'] as const
+  ).filter((key) => !env[key]);
+  if (missing.length > 0) {
+    console.error(`[env] WHATSAPP_BOT=true but missing required variables: ${missing.join(', ')}`);
+    process.exit(1);
+  }
+}
+
+if (env.TELEGRAM_BOT) {
+  if (!env.TELEGRAM_BOT_TOKEN) {
+    console.error('[env] TELEGRAM_BOT=true but missing required variable: TELEGRAM_BOT_TOKEN');
+    process.exit(1);
+  }
+}
+
+export { env };
 export type Env = z.infer<typeof envSchema>;
+

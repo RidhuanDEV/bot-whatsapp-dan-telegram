@@ -994,7 +994,8 @@ interface PostmanCollection {
 
 function getOrCreateCollection(): PostmanCollection {
   if (fs.existsSync(POSTMAN)) {
-    return JSON.parse(fs.readFileSync(POSTMAN, "utf-8")) as PostmanCollection;
+    const raw = fs.readFileSync(POSTMAN, "utf-8").replace(/^\uFEFF/, "");
+    return JSON.parse(raw) as PostmanCollection;
   }
   return {
     info: {

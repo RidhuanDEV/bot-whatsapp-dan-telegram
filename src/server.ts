@@ -12,6 +12,25 @@ async function bootstrap(): Promise<void> {
   await sequelize.authenticate();
   logger.info("Database connected");
 
+  // ── Conditional Worker Bootstrap ──────────────────────────────────────────
+  const activeWorkers: { close: () => Promise<void> }[] = [];
+
+  if (env.WHATSAPP_BOT) {
+    const { whatsappWorker } = await import("./modules/whatsapp/whatsapp.worker.js");
+    activeWorkers.push(whatsappWorker);
+    logger.info("WhatsApp Bot worker started");
+  }
+
+  if (env.TELEGRAM_BOT) {
+    const { telegramWorker } = await import("./modules/telegram/telegram.worker.js");
+    activeWorkers.push(telegramWorker);
+    logger.info("Telegram Bot worker started");
+  }
+
+  if (!env.WHATSAPP_BOT && !env.TELEGRAM_BOT) {
+    logger.warn("No bot is enabled. Set WHATSAPP_BOT=true or TELEGRAM_BOT=true in .env");
+  }
+
   const server = app.listen(env.PORT, () => {
     logger.info({ port: env.PORT, env: env.NODE_ENV }, "Server started");
   });
@@ -20,6 +39,7 @@ async function bootstrap(): Promise<void> {
     logger.info({ signal }, "Graceful shutdown initiated");
 
     server.close(async () => {
+      await Promise.all(activeWorkers.map((w) => w.close()));
       await closeQueues();
       await sequelize.close();
       redis.disconnect();
@@ -41,3 +61,4 @@ bootstrap().catch((err) => {
   logger.fatal({ err }, "Failed to start server");
   process.exit(1);
 });
+

@@ -1,83 +1,50 @@
-# Modular Express TypeScript Backend Starter
+# IoT Water Analytics WhatsApp Bot Backend
 
-An opinionated, production-ready backend starter kit for teams that want a clean, modular Express codebase with TypeScript strict mode, Sequelize ORM, Zod validation, JWT authentication, RBAC, caching, and a built-in CRUD generator.
+A robust, production-ready backend designed specifically to handle WhatsApp Webhooks via the Meta Cloud API. This service processes incoming messages asynchronously, queries IoT water sensor data from a MySQL database, and replies to users with actionable analytics.
 
-This repository is designed to be a **robust foundation**, providing essential infrastructure and core modules so you can focus on building your domain logic instead of repeating boilerplate.
+Built on an opinionated Express + TypeScript starter kit, this project leverages BullMQ for reliable background job processing and Sequelize ORM for database interactions.
 
 ## 🚀 Key Features
 
+- **Multi-Platform Support**: Seamlessly run WhatsApp (via Meta Graph API) and Telegram (via Telegram Bot API) simultaneously or independently.
+- **Asynchronous Processing (BullMQ)**: Implements dedicated background workers for WhatsApp and Telegram using Redis to immediately return HTTP 200, preventing timeouts while processing complex database queries in the background.
+- **IoT Sensor Analytics**: Queries and analyzes water quality data (pH, turbidity, temperature) recorded by multiple towers.
+- **Automated Alerts & Status**: Bot replies with current status, daily summaries, and warnings if water turbidity exceeds normal thresholds (>5 NTU).
+- **Vendor-Agnostic AI Integration**: Generate human-like analytics dynamically using any OpenAI-compatible API (OpenAI, Groq, NVIDIA NIM).
 - **Express 5 + TypeScript Strict**: Predictable application code with the latest framework features.
-- **Feature-Based Modular Architecture**: Clean separation of concerns under `src/modules/*`.
-- **Sequelize ORM**: Centralized model management with automatic association loading.
-- **Zod Validation**: Type-safe request payloads and query contracts.
-- **JWT Auth + RBAC**: Secure authentication and fine-grained Role-Based Access Control.
-- **Built-in Audit Logging**: Automatic tracking of sensitive operations and resource changes.
-- **Advanced Caching**: Redis-backed cache layer for performance and scalability.
-- **Background Jobs**: BullMQ integration for reliable asynchronous processing.
-- **API Documentation**: Automated Swagger/OpenAPI documentation.
-- **Productivity Tools**: CLI CRUD generator to bootstrap new modules in seconds.
+- **Sequelize ORM**: Centralized model management (`SensorData`) with MySQL.
+- **HMAC Signature Validation**: Secures WhatsApp webhook endpoints by verifying the `X-Hub-Signature-256` header from Meta.
+
+## 🤖 Bot Commands
+
+The bot recognizes the following natural language intents via WhatsApp:
+
+| User Message | Bot Response |
+| :--- | :--- |
+| `cek kepadatan tower 1` | Latest turbidity, pH, and temperature data for Tower 1. Alerts if turbidity > 5 NTU. |
+| `rangkuman hari ini` | Daily summary showing average pH, turbidity, and temperature across all towers. |
+| `status semua tower` | Quick summary of the latest reading from every registered tower. |
+| *(Any unknown text)* | Help message with a list of available commands. |
 
 ## 📁 Project Structure
 
 ```text
 src/
 ├── app.ts                # App entry point (Express configuration)
-├── server.ts             # Server entry point (Port listening & shutdown)
-├── config/               # Global configurations (Database, Redis, Environment)
-├── constants/            # Cross-cutting string literals (Audit, Permissions, Modules)
-├── core/                 # Shared infrastructure (The "Engine")
-│   ├── audit/            # Centralized audit logging logic
-│   ├── auth/             # JWT & RBAC middleware/services
-│   ├── cache/            # Redis caching service
-│   ├── database/         # Shared DB utilities (Query builder, etc.)
-│   ├── errors/           # Custom HTTP error handlers
-│   ├── http/             # Request context and HTTP utilities
-│   ├── logger/           # Structured logging (Pino/Winston)
-│   ├── middleware/       # Global middlewares (Rate limit, Validation, Errors)
-│   ├── queue/            # Background job processing (BullMQ)
-│   └── validation/       # Zod-specific utilities and error mapping
-├── database/             # Persistent data layer
-│   ├── migrations/       # Sequelize database migrations
-│   ├── models/           # Master index for Sequelize models & associations
-│   └── seeders/          # Database seeding scripts
-├── docs/                 # OpenAPI/Swagger definition files
-├── modules/              # Feature modules (Domain logic)
-├── routes/               # Global route registration index
-├── scripts/              # Internal utility scripts (CRUD Generator)
-├── types/                # Project-wide TypeScript type declarations
-└── utils/                # Small, pure helper functions (Pagination, Response)
+├── server.ts             # Server entry point (Port listening & worker initialization)
+├── config/               # Global configurations (Database, Redis, Env Vars)
+├── constants/            # Cross-cutting constants (Bot commands, Tower names, Thresholds)
+├── core/                 # Shared infrastructure (Middleware, Logging, Error handling)
+├── database/             # Persistent data layer (Migrations, Sequelize models)
+├── modules/              
+│   ├── sensor/           # IoT Domain: Sensor data models, repository, and services
+│   ├── telegram/         # Telegram Domain: Webhook controllers, schemas, and BullMQ worker
+│   └── whatsapp/         # WhatsApp Domain: Webhook controllers, schemas, and BullMQ worker
+├── queues/               # Dedicated BullMQ queue definitions (`message.queue.ts`)
+├── scripts/              # Internal utility scripts (`seed-sensor.ts`)
+├── types/                # Project-wide TypeScript type declarations (`whatsapp.types.ts`)
+└── utils/                # Helper functions
 ```
-
-## 🏗️ Layered Architecture
-
-Each feature module under `src/modules/` follows a strict layered pattern:
-
-```text
-src/modules/<feature>/
-├── dto/                  # Data Transfer Objects (Request/Response contracts)
-├── mappers/              # Transform Models to DTOs
-├── policies/             # Authorization rules for this specific resource
-├── queries/              # Specialized query configurations (Filter/Sort/Search)
-├── <feature>.model.ts    # Sequelize database model
-├── <feature>.repository.ts # Direct database access layer
-├── <feature>.service.ts    # Business logic & orchestration
-├── <feature>.controller.ts # HTTP request/response handling
-├── <feature>.routes.ts     # Route definitions & resource-specific middleware
-└── <feature>.schema.ts     # Zod validation schemas
-```
-
-### Responsibility Breakdown
-
-| Layer | Responsibility |
-| :--- | :--- |
-| **Routes** | Endpoint definitions, middleware chain, and Swagger annotations. |
-| **Controller** | Acts as an adapter, parsing requests and sending responses. No business logic here. |
-| **Service** | Orchestrates business logic, handles transactions, audit logs, and cache management. |
-| **Repository** | Isolated database operations using the Sequelize model. |
-| **Model** | Defines the data structure and database constraints. |
-| **Schema** | Uses Zod to enforce strict input validation. |
-| **DTO/Mapper** | Ensures the API contract is decoupled from the database schema. |
-| **Policy** | Contains reusable authorization logic (e.g., `canUpdateThisResource`). |
 
 ## 🛠️ Tech Stack
 
@@ -86,69 +53,144 @@ src/modules/<feature>/
 - **Language**: TypeScript (Strict Mode)
 - **Database**: MySQL (via `mysql2` driver)
 - **ORM**: Sequelize
-- **Caching**: Redis
-- **Queue**: BullMQ
+- **Caching & Queueing**: Redis & BullMQ
+- **HTTP Client**: Axios (for Meta Graph API)
 - **Validation**: Zod
 - **Logging**: Pino
-- **Documentation**: Swagger UI
 
-## 🏁 Getting Started
+## 🏁 Complete Guide: From Scratch
 
-### Local Setup
+### Part 1: Initial Setup (For Both Dev & Prod)
 
 1. **Install Dependencies**:
    ```bash
    npm install
    ```
 
-2. **Configure Environment**:
+2. **Configure Environment Variables**:
+   Copy the example config:
    ```bash
    cp .env.example .env
-   # Edit .env with your local MySQL and Redis credentials
+   ```
+   Edit `.env` with your desired configuration:
+
+   **Bot Toggles** (Enable one or both):
+   - `WHATSAPP_BOT`: Set to `true` to enable WhatsApp.
+   - `TELEGRAM_BOT`: Set to `true` to enable Telegram.
+
+   **WhatsApp Cloud API** (Required if WHATSAPP_BOT=true):
+   - `META_VERIFY_TOKEN`: Your custom string (e.g., `mySecretVerifyToken123`).
+   - `META_ACCESS_TOKEN`: The temporary or permanent token from Meta.
+   - `META_PHONE_NUMBER_ID`: The 15-digit internal Meta Phone Number ID (Not your actual phone number).
+   - `META_APP_SECRET`: Your Meta App Secret.
+
+   **Telegram Bot API** (Required if TELEGRAM_BOT=true):
+   - `TELEGRAM_BOT_TOKEN`: The token provided by BotFather.
+
+   **Vendor-Agnostic AI Integration**:
+   - `USE_AI`: Set to `true` to enable dynamic AI responses instead of static rule-based replies.
+   - `AI_API_KEY`: Your AI Provider API Key (OpenAI, NVIDIA NIM, Groq, etc).
+   - `AI_BASE_URL`: The Base URL of the API (e.g., `https://integrate.api.nvidia.com/v1`).
+   - `AI_MODEL`: Set to `auto` to automatically detect the model based on the URL, or specify manually.
+
+3. **Create the Database (`myapp`)**:
+   Since this is a fresh codebase, the database does not exist yet.
+   - **Using Docker (Recommended)**:
+     ```bash
+     docker compose up -d mysql redis
+     # Wait ~15 seconds for MySQL to initialize on the first run
+     ```
+     > ⚠️ *Note: If you get a port `3306` conflict, turn off your local XAMPP/MySQL or use the Local Setup below.*
+   - **Using Local MySQL (XAMPP/Native)**:
+     Log into MySQL (`mysql -u root -p`) and run `CREATE DATABASE myapp;`
+
+4. **Run Migrations & Seeders**:
+   This will create the required tables (`sensor_data`) and populate dummy data.
+   ```bash
+   npx sequelize-cli db:migrate
+   npx sequelize-cli db:seed:all
    ```
 
-3. **Run Development Server**:
+---
+
+### Part 2: Local Development 🛠️
+
+In development mode, you will use `ngrok` to expose your local server to Meta. 
+> 💡 **Important Note on `META_APP_SECRET`**: During development (`NODE_ENV=development`), the HMAC signature validation is intentionally **bypassed**. This allows you to easily test your endpoints using Postman or cURL without needing to generate complex SHA-256 signatures manually.
+
+1. **Start the Development Server**:
    ```bash
    npm run dev
    ```
 
-### Docker Setup
-```bash
-   cp .env.example .env
+2. **Start Ngrok**:
+   ```bash
+   ngrok http 3000
    ```
 
-```bash
-   docker compose up --build
+3. **Configure Meta Webhook**:
+   - Go to Meta Developer Dashboard -> WhatsApp -> Configuration.
+   - Set **Callback URL** to `https://<id>.ngrok-free.app/api/webhook`
+   - Set **Verify Token** to the exact value of your `META_VERIFY_TOKEN`.
+   - Click "Verify and Save".
+   - Under *Webhook fields*, click **Manage** and subscribe to the `messages` event.
+
+4. **Test the Bot**: Send "cek kepadatan tower 1" to your bot's WhatsApp number.
+
+---
+
+### Part 3: Connecting Telegram Bot 🚀
+
+1. **Create the Bot via BotFather**:
+   - Open Telegram and search for [@BotFather](https://t.me/BotFather).
+   - Send `/newbot` to start the creation process.
+   - Provide a Name and a unique Username (must end in `bot`).
+   - BotFather will reply with an API token (e.g., `123456789:ABCdefGHIjklMNOpqrSTUvwxyz`).
+   - Add this token to your `.env` file as `TELEGRAM_BOT_TOKEN`.
+
+2. **Set the Webhook via cURL**:
+   Telegram does not use a dashboard for webhooks. Instead, you register your URL directly via the Telegram API. Run the following command in your terminal (PowerShell or Bash) while your Ngrok server is active:
+
+   ```bash
+   curl -X POST "https://api.telegram.org/bot<YOUR_TELEGRAM_TOKEN>/setWebhook" \
+     -H "Content-Type: application/json" \
+     -d '{"url": "https://<YOUR_NGROK_ID>.ngrok-free.app/api/telegram/webhook"}'
+   ```
+   *Note: Ensure you include the `/api/telegram/webhook` path at the end of the URL.*
+
+3. **Verify the Webhook**:
+   If successful, Telegram will respond with `{"ok":true,"result":true,"description":"Webhook was set"}`.
+   You can check the active webhook status anytime by running:
+   ```bash
+   curl "https://api.telegram.org/bot<YOUR_TELEGRAM_TOKEN>/getWebhookInfo"
    ```
 
-This will spin up the application, MySQL 8, and Redis 7 automatically.
+4. **Test the Bot**: Search for your bot's username in Telegram, click **Start**, and send "cek kepadatan tower 1".
 
-## ⚡ Productivity: Modules & CRUD Generator
+---
 
-The project ships with several core modules already implemented:
-- `auth`: Authentication (login, register, token management)
-- `user`: User account management
-- `roles` & `permissions`: Granular RBAC system
+### Part 4: Production Deployment 🔒
 
-To generate a new module:
-```bash
-npm run make:crud <feature-name>
-```
+In production, security is strictly enforced. For WhatsApp, the application uses `META_APP_SECRET` to calculate an HMAC-SHA256 hash of every incoming request and compares it against the `X-Hub-Signature-256` header sent by Meta. **If the signature is missing or invalid, the request is immediately rejected with `401 Unauthorized`.**
 
-> The generator creates the module structure, migration file, and updates global constants for permissions and audit logs.
-
-## 🚢 Deployment
-
-1. **Build the project**:
+1. **Build the Application**:
+   Transpile the TypeScript codebase into optimized JavaScript.
    ```bash
    npm run build
    ```
-2. **Start production server**:
+
+2. **Set Production Environment**:
+   Ensure your `.env` on the production server has the correct mode and actual credentials:
+   ```env
+   NODE_ENV=production
+   # Ensure all tokens and App Secrets are configured properly
+   ```
+
+3. **Start the Production Server**:
    ```bash
    npm start
    ```
 
-## 📜 Documentation
-
-- **Swagger UI**: Access `/docs` after starting the server.
-- **Health Check**: Available at `/health`.
+4. **Update Webhooks**:
+   - **WhatsApp**: Update your Callback URL in the Meta Dashboard to point to your actual production domain (e.g., `https://api.yourdomain.com/api/webhook`).
+   - **Telegram**: Run the `setWebhook` cURL command again, this time pointing to your production domain (e.g., `https://api.yourdomain.com/api/telegram/webhook`).
