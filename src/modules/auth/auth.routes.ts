@@ -2,6 +2,7 @@ import { Router } from "express";
 import { AuthController } from "./auth.controller.js";
 import { authenticate } from "../../core/auth/auth.middleware.js";
 import { validate } from "../../core/middleware/validate.middleware.js";
+import { authRateLimitMiddleware } from "../../core/middleware/rate-limit.middleware.js";
 import { registerSchema, loginSchema } from "./auth.schema.js";
 
 const router = Router();
@@ -37,6 +38,7 @@ const controller = new AuthController();
  */
 router.post(
   "/register",
+  authRateLimitMiddleware,
   validate({ body: registerSchema }),
   controller.register.bind(controller),
 );
@@ -82,6 +84,7 @@ router.post(
  */
 router.post(
   "/login",
+  authRateLimitMiddleware,
   validate({ body: loginSchema }),
   controller.login.bind(controller),
 );

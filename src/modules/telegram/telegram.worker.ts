@@ -1,11 +1,14 @@
 import { Worker } from 'bullmq';
-import { Op } from 'sequelize';
 import { redis } from '../../config/redis.js';
-import { SensorData } from '../sensor/sensor.model.js';
 import { sendTelegramMessage } from './telegram.service.js';
 import { BOT_TOWERS, BOT_TURBIDITY_THRESHOLD } from '../../constants/botCommands.js';
 import { logger } from '../../core/logger/logger.js';
 import { generateAIResponse } from '../../services/ai.service.js';
+import {
+  getLatestSensorByTower,
+  getLatestSensorsForAllTowers,
+  getTodaySensorSummary,
+} from '../bot/sensor-bot.service.js';
 import type { MessageJobData } from '../../types/whatsapp.types.js';
 import type { Job } from 'bullmq';
 import { env } from '../../config/env.js';
@@ -49,18 +52,15 @@ export async function processTelegramMessage(jobData: MessageJobData): Promise<v
       .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
       .join(' ');
 
-    const data = await SensorData.findOne({
-      where: { tower_name: towerName },
-      order: [['recorded_at', 'DESC']],
-    });
+    const data = await getLatestSensorByTower(towerName);
 
     if (data) {
-      const recordedAt = new Date(data.recorded_at).toLocaleString('id-ID');
+      const recordedAt = new Date(data.recordedAt).toLocaleString('id-ID');
       const isAbnormal = data.turbidity > BOT_TURBIDITY_THRESHOLD;
       reply =
         `📊 <b>${towerName}</b> (${recordedAt})\n` +
         `• Kekeruhan: <b>${data.turbidity} NTU</b>\n` +
-        `• pH: <b>${data.ph_level}</b>\n` +
+        `• pH: <b>${data.phLevel}</b>\n` +
         `• Suhu: <b>${data.temperature}°C</b>\n` +
         (isAbnormal
           ? `⚠️ Kekeruhan melebihi batas normal (>${BOT_TURBIDITY_THRESHOLD} NTU)!`
@@ -72,22 +72,14 @@ export async function processTelegramMessage(jobData: MessageJobData): Promise<v
 
   // ── Rule 2: Rangkuman hari ini ────────────────────────────────────────────
   else if (text.includes('rangkuman') && text.includes('hari ini')) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const summary = await getTodaySensorSummary();
 
-    const rows = await SensorData.findAll({
-      where: { recorded_at: { [Op.gte]: today } },
-    });
-
-    if (rows.length > 0) {
-      const avgValue = (key: 'ph_level' | 'turbidity' | 'temperature'): string =>
-        (rows.reduce((sum, r) => sum + r[key], 0) / rows.length).toFixed(2);
-
+    if (summary) {
       reply =
-        `📈 <b>Rangkuman Hari Ini</b> (${rows.length} data)\n` +
-        `• Rata-rata pH: <b>${avgValue('ph_level')}</b>\n` +
-        `• Rata-rata Kekeruhan: <b>${avgValue('turbidity')} NTU</b>\n` +
-        `• Rata-rata Suhu: <b>${avgValue('temperature')}°C</b>`;
+        `📈 <b>Rangkuman Hari Ini</b> (${summary.count} data)\n` +
+        `• Rata-rata pH: <b>${summary.avgPh}</b>\n` +
+        `• Rata-rata Kekeruhan: <b>${summary.avgTurbidity} NTU</b>\n` +
+        `• Rata-rata Suhu: <b>${summary.avgTemperature}°C</b>`;
     } else {
       reply = 'Belum ada data sensor hari ini.';
     }
@@ -95,17 +87,13 @@ export async function processTelegramMessage(jobData: MessageJobData): Promise<v
 
   // ── Rule 3: Status semua tower ────────────────────────────────────────────
   else if (text.includes('semua tower') || text.includes('status semua')) {
-    const lines = await Promise.all(
-      BOT_TOWERS.map(async (t) => {
-        const d = await SensorData.findOne({
-          where: { tower_name: t },
-          order: [['recorded_at', 'DESC']],
-        });
-        return d
-          ? `🏗️ <b>${t}</b>: pH ${d.ph_level} | ${d.turbidity} NTU | ${d.temperature}°C`
-          : `🏗️ <b>${t}</b>: Tidak ada data`;
-      }),
-    );
+    const latestMap = await getLatestSensorsForAllTowers();
+    const lines = BOT_TOWERS.map((t) => {
+      const d = latestMap.get(t);
+      return d
+        ? `🏗️ <b>${t}</b>: pH ${d.phLevel} | ${d.turbidity} NTU | ${d.temperature}°C`
+        : `🏗️ <b>${t}</b>: Tidak ada data`;
+    });
     reply = `📊 <b>Status Semua Tower</b>\n\n` + lines.join('\n');
   }
 

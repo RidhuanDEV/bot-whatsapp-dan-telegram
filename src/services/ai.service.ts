@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import OpenAI from 'openai';
 import { env } from '../config/env.js';
 import { logger } from '../core/logger/logger.js';
+import { cacheService } from '../core/cache/cache.service.js';
 
 // Singleton instance to prevent multiple client instantiations
 let openaiClient: OpenAI | null = null;
@@ -82,10 +84,20 @@ function sanitizeResponse(text: string): string {
     .trim();
 }
 
+const AI_CACHE_PREFIX = 'ai:response';
+const AI_CACHE_TTL = 3600; // 1 hour — sensor summaries rarely change for identical prompts
+
+function hashPrompt(prompt: string): string {
+  return createHash('sha256').update(prompt).digest('hex').slice(0, 32);
+}
+
 /**
  * Memproses teks respons sistem menggunakan OpenAI/LLM yang kompatibel.
  * Jika fitur dinonaktifkan (USE_AI=false) atau terjadi error, 
  * teks prompt asli (rule-based) akan dikembalikan secara aman (fallback).
+ *
+ * AI responses are cached by prompt hash to avoid redundant API calls
+ * and reduce latency + cost for repeated sensor summaries.
  *
  * @param prompt - Teks sistem rule-based yang akan dikembangkan oleh AI
  * @returns string - Respons dari AI atau teks asli jika fallback
@@ -94,6 +106,13 @@ export async function generateAIResponse(prompt: string): Promise<string> {
   if (!env.USE_AI) {
     logger.debug('AI feature is disabled (USE_AI=false). Returning original prompt.');
     return prompt;
+  }
+
+  const cacheKey = `${AI_CACHE_PREFIX}:${hashPrompt(prompt)}`;
+  const cached = await cacheService.get<string>(cacheKey);
+  if (cached) {
+    logger.debug('AI cache hit — returning cached response');
+    return cached;
   }
 
   try {
@@ -117,8 +136,11 @@ export async function generateAIResponse(prompt: string): Promise<string> {
       throw new Error('Received empty response from AI provider');
     }
 
+    const sanitized = sanitizeResponse(aiMessage);
+    await cacheService.set(cacheKey, sanitized, AI_CACHE_TTL);
+
     logger.info('AI response generated successfully');
-    return sanitizeResponse(aiMessage);
+    return sanitized;
   } catch (error) {
     // Graceful fallback logic
     logger.error({ err: error }, 'AI generation failed. Falling back to rule-based response.');

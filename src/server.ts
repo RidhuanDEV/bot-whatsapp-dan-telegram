@@ -1,16 +1,12 @@
 import { app } from "./app.js";
 import { env } from "./config/env.js";
-import { sequelize } from "./config/database.js";
 import { redis } from "./config/redis.js";
-import { loadModels } from "./database/models/index.js";
+import { initializeDatabases, sequelize } from "./core/database/database-manager.js";
 import { closeQueues } from "./core/queue/queue.service.js";
 import { logger } from "./core/logger/logger.js";
 
 async function bootstrap(): Promise<void> {
-  await loadModels();
-
-  await sequelize.authenticate();
-  logger.info("Database connected");
+  await initializeDatabases();
 
   // ── Conditional Worker Bootstrap ──────────────────────────────────────────
   const activeWorkers: { close: () => Promise<void> }[] = [];
@@ -49,7 +45,9 @@ async function bootstrap(): Promise<void> {
     server.close(async () => {
       await Promise.all(activeWorkers.map((w) => w.close()));
       await closeQueues();
-      await sequelize.close();
+      if (env.USE_MYSQL) {
+        await sequelize.close();
+      }
       if (redis) {
         redis.disconnect();
       }

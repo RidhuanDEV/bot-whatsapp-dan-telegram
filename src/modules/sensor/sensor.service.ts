@@ -1,4 +1,5 @@
 import { SensorRepository } from './sensor.repository.js';
+import { env } from '../../config/env.js';
 import { sequelize } from '../../config/database.js';
 import { cacheService } from '../../core/cache/cache.service.js';
 import { auditService } from '../../core/audit/audit.service.js';
@@ -10,6 +11,7 @@ import { SENSOR_MODULE } from '../../constants/modules.constants.js';
 import { toSensorResponse, toSensorResponseList } from './mappers/sensor.mapper.js';
 import { sensorPolicy } from './policies/sensor.policy.js';
 import { sensorQueryConfig } from './queries/sensor.query.js';
+import { invalidateSensorBotCaches } from '../bot/sensor-bot.service.js';
 import type { CreateSensorDto } from './dto/create-sensor.dto.js';
 import type { UpdateSensorDto } from './dto/update-sensor.dto.js';
 import type { SearchSensorDto } from './dto/search-sensor.dto.js';
@@ -53,21 +55,36 @@ export class SensorService {
   async create(data: CreateSensorDto, user: JwtUserPayload, requestId?: string) {
     sensorPolicy.canCreate(user);
 
-    const record = await sequelize.transaction(async (trx) => {
-      const created = await repository.create(data, trx);
+    let record: Awaited<ReturnType<typeof repository.create>>;
+
+    if (env.USE_MYSQL) {
+      record = await sequelize.transaction(async (trx) => {
+        const created = await repository.create(data, trx);
+        await auditService.persist({
+          action: AuditAction.CREATE,
+          module: SENSOR_MODULE,
+          entityId: created.id,
+          userId: user.id,
+          after: created.toJSON(),
+          requestId,
+          trx,
+        });
+        return created;
+      });
+    } else {
+      record = await repository.create(data);
       await auditService.persist({
         action: AuditAction.CREATE,
         module: SENSOR_MODULE,
-        entityId: created.id,
+        entityId: record.id,
         userId: user.id,
-        after: created.toJSON(),
+        after: record.toJSON(),
         requestId,
-        trx,
       });
-      return created;
-    });
+    }
 
     await cacheService.invalidatePattern(`${CACHE_PREFIX}:list:*`);
+    await invalidateSensorBotCaches();
     return toSensorResponse(record);
   }
 
@@ -76,24 +93,41 @@ export class SensorService {
     if (!existing) throw HttpError.notFound('Data sensor tidak ditemukan.');
     sensorPolicy.canUpdate(user, existing);
 
-    const record = await sequelize.transaction(async (trx) => {
-      const updated = await repository.update(id, data, trx);
-      if (!updated) throw HttpError.notFound('Data sensor tidak ditemukan.');
+    let record: Awaited<ReturnType<typeof repository.update>>;
+
+    if (env.USE_MYSQL) {
+      record = await sequelize.transaction(async (trx) => {
+        const updated = await repository.update(id, data, trx);
+        if (!updated) throw HttpError.notFound('Data sensor tidak ditemukan.');
+        await auditService.persist({
+          action: AuditAction.UPDATE,
+          module: SENSOR_MODULE,
+          entityId: id,
+          userId: user.id,
+          before: existing.toJSON(),
+          after: updated.toJSON(),
+          requestId,
+          trx,
+        });
+        return updated;
+      });
+    } else {
+      record = await repository.update(id, data);
+      if (!record) throw HttpError.notFound('Data sensor tidak ditemukan.');
       await auditService.persist({
         action: AuditAction.UPDATE,
         module: SENSOR_MODULE,
         entityId: id,
         userId: user.id,
         before: existing.toJSON(),
-        after: updated.toJSON(),
+        after: record.toJSON(),
         requestId,
-        trx,
       });
-      return updated;
-    });
+    }
 
     await cacheService.del(`${CACHE_PREFIX}:${id}`);
     await cacheService.invalidatePattern(`${CACHE_PREFIX}:list:*`);
+    await invalidateSensorBotCaches();
     return toSensorResponse(record);
   }
 
@@ -102,8 +136,23 @@ export class SensorService {
     if (!existing) throw HttpError.notFound('Data sensor tidak ditemukan.');
     sensorPolicy.canDelete(user, existing);
 
-    await sequelize.transaction(async (trx) => {
-      const deleted = await repository.delete(id, trx);
+    if (env.USE_MYSQL) {
+      await sequelize.transaction(async (trx) => {
+        const deleted = await repository.delete(id, trx);
+        if (!deleted) throw HttpError.notFound('Data sensor tidak ditemukan.');
+
+        await auditService.persist({
+          action: AuditAction.DELETE,
+          module: SENSOR_MODULE,
+          entityId: id,
+          userId: user.id,
+          before: existing.toJSON(),
+          requestId,
+          trx,
+        });
+      });
+    } else {
+      const deleted = await repository.delete(id);
       if (!deleted) throw HttpError.notFound('Data sensor tidak ditemukan.');
 
       await auditService.persist({
@@ -113,11 +162,11 @@ export class SensorService {
         userId: user.id,
         before: existing.toJSON(),
         requestId,
-        trx,
       });
-    });
+    }
 
     await cacheService.del(`${CACHE_PREFIX}:${id}`);
     await cacheService.invalidatePattern(`${CACHE_PREFIX}:list:*`);
+    await invalidateSensorBotCaches();
   }
 }

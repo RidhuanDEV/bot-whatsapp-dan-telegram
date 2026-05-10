@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { verifyWebhook, receiveMessage } from './whatsapp.controller.js';
 import { validateSignature } from '../../core/middleware/signature.middleware.js';
+import { webhookRateLimitMiddleware } from '../../core/middleware/rate-limit.middleware.js';
 
 const router = Router();
 
@@ -28,25 +29,7 @@ const router = Router();
  */
 router.get('/', verifyWebhook);
 
-/**
- * @openapi
- * /webhook:
- *   post:
- *     tags: [Webhook]
- *     summary: Terima pesan masuk dari Meta Cloud API
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *     responses:
- *       200:
- *         description: Diterima
- *       401:
- *         description: Signature tidak valid
- */
-router.post('/', validateSignature, receiveMessage);
+router.post('/', webhookRateLimitMiddleware, validateSignature, receiveMessage);
 
 export const path = '/webhook';
 export default router;

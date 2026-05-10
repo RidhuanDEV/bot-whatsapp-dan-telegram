@@ -3,6 +3,7 @@ import { AuthRepository } from "./auth.repository.js";
 import { signToken } from "../../core/auth/jwt.service.js";
 import { HttpError } from "../../core/errors/http-error.js";
 import { auditService } from "../../core/audit/audit.service.js";
+import { env } from "../../config/env.js";
 import { sequelize } from "../../config/database.js";
 import { AuditAction } from "../../constants/audit.constants.js";
 import { AUTH_MODULE, USER_MODULE } from "../../constants/modules.constants.js";
@@ -35,15 +36,36 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(dto.password, SALT_ROUNDS);
 
-    const user = await sequelize.transaction(async (trx) => {
-      const created = await repository.createUser(
-        {
-          email: dto.email,
-          password: hashedPassword,
-          roleId: defaultRole.id,
-        },
-        trx,
-      );
+    let user: User;
+
+    if (env.USE_MYSQL) {
+      user = await sequelize.transaction(async (trx) => {
+        const created = await repository.createUser(
+          {
+            email: dto.email,
+            password: hashedPassword,
+            roleId: defaultRole.id,
+          },
+          trx,
+        );
+
+        await auditService.persist({
+          action: AuditAction.REGISTER,
+          module: USER_MODULE,
+          entityId: created.id,
+          userId: created.id,
+          after: created.toJSON(),
+          trx,
+        });
+
+        return created;
+      });
+    } else {
+      const created = await repository.createUser({
+        email: dto.email,
+        password: hashedPassword,
+        roleId: defaultRole.id,
+      });
 
       await auditService.persist({
         action: AuditAction.REGISTER,
@@ -51,11 +73,10 @@ export class AuthService {
         entityId: created.id,
         userId: created.id,
         after: created.toJSON(),
-        trx,
       });
 
-      return created;
-    });
+      user = created;
+    }
 
     return safeUser(user);
   }

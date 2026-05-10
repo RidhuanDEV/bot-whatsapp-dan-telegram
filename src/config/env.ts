@@ -15,6 +15,11 @@ const envSchema = z.object({
     .enum(["development", "production", "test"])
     .default("development"),
 
+  // ── Database Toggle ───────────────────────────────────────────────────
+  USE_MONGODB: booleanString,
+  USE_MYSQL: booleanString,
+  MONGODB_URI: z.string().optional(),
+
   // ── Bot Toggles (default: off) ──────────────────────────────────────────
   WHATSAPP_BOT: booleanString,
   TELEGRAM_BOT: booleanString,
@@ -68,6 +73,18 @@ if (env.IS_REDIS_BULLMQ) {
     console.error('[env] IS_REDIS_BULLMQ=true but missing required variable: REDIS_URL');
     process.exit(1);
   }
+}
+
+if (env.USE_MONGODB) {
+  if (!env.MONGODB_URI) {
+    console.error('[env] USE_MONGODB=true but missing required variable: MONGODB_URI');
+    process.exit(1);
+  }
+}
+
+if (!env.USE_MONGODB && !env.USE_MYSQL) {
+  console.error('[env] At least one database must be enabled. Set USE_MONGODB=true or USE_MYSQL=true');
+  process.exit(1);
 }
 
 export { env };

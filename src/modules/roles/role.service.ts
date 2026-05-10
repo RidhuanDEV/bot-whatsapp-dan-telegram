@@ -1,4 +1,5 @@
 import { RoleRepository } from "./role.repository.js";
+import { env } from "../../config/env.js";
 import { sequelize } from "../../config/database.js";
 import { HttpError } from "../../core/errors/http-error.js";
 import { cacheService } from "../../core/cache/cache.service.js";
@@ -42,19 +43,33 @@ export class RoleService {
     const existing = await repository.findByName(dto.name);
     if (existing) throw HttpError.conflict(`Role '${dto.name}' already exists`);
 
-    const role = await sequelize.transaction(async (trx) => {
-      const created = await repository.create(dto, trx);
+    let role: Awaited<ReturnType<typeof repository.create>>;
+
+    if (env.USE_MYSQL) {
+      role = await sequelize.transaction(async (trx) => {
+        const created = await repository.create(dto, trx);
+        await auditService.persist({
+          action: AuditAction.CREATE,
+          module: ROLE_MODULE,
+          entityId: created.id,
+          userId: user.id,
+          after: created.toJSON(),
+          requestId,
+          trx,
+        });
+        return created;
+      });
+    } else {
+      role = await repository.create(dto);
       await auditService.persist({
         action: AuditAction.CREATE,
         module: ROLE_MODULE,
-        entityId: created.id,
+        entityId: role.id,
         userId: user.id,
-        after: created.toJSON(),
+        after: role.toJSON(),
         requestId,
-        trx,
       });
-      return created;
-    });
+    }
 
     await cacheService.invalidatePattern(`${CACHE_PREFIX}:*`);
     return role;
@@ -76,9 +91,29 @@ export class RoleService {
       }
     }
 
-    const role = await sequelize.transaction(async (trx) => {
-      const updated = await repository.update(id, dto, trx);
-      if (!updated) throw HttpError.notFound("Role not found");
+    let role: Awaited<ReturnType<typeof repository.update>>;
+
+    if (env.USE_MYSQL) {
+      role = await sequelize.transaction(async (trx) => {
+        const updated = await repository.update(id, dto, trx);
+        if (!updated) throw HttpError.notFound("Role not found");
+
+        await auditService.persist({
+          action: AuditAction.UPDATE,
+          module: ROLE_MODULE,
+          entityId: id,
+          userId: user.id,
+          before: existingRole.toJSON(),
+          after: updated.toJSON(),
+          requestId,
+          trx,
+        });
+
+        return updated;
+      });
+    } else {
+      role = await repository.update(id, dto);
+      if (!role) throw HttpError.notFound("Role not found");
 
       await auditService.persist({
         action: AuditAction.UPDATE,
@@ -86,16 +121,14 @@ export class RoleService {
         entityId: id,
         userId: user.id,
         before: existingRole.toJSON(),
-        after: updated.toJSON(),
+        after: role.toJSON(),
         requestId,
-        trx,
       });
-
-      return updated;
-    });
+    }
 
     await cacheService.del(`${CACHE_PREFIX}:${id}`);
     await cacheService.invalidatePattern(`${CACHE_PREFIX}:*`);
+    await cacheService.invalidatePattern("permissions:*");
     return role;
   }
 
@@ -103,8 +136,23 @@ export class RoleService {
     const existingRole = await repository.findById(id);
     if (!existingRole) throw HttpError.notFound("Role not found");
 
-    await sequelize.transaction(async (trx) => {
-      const deleted = await repository.delete(id, trx);
+    if (env.USE_MYSQL) {
+      await sequelize.transaction(async (trx) => {
+        const deleted = await repository.delete(id, trx);
+        if (!deleted) throw HttpError.notFound("Role not found");
+
+        await auditService.persist({
+          action: AuditAction.DELETE,
+          module: ROLE_MODULE,
+          entityId: id,
+          userId: user.id,
+          before: existingRole.toJSON(),
+          requestId,
+          trx,
+        });
+      });
+    } else {
+      const deleted = await repository.delete(id);
       if (!deleted) throw HttpError.notFound("Role not found");
 
       await auditService.persist({
@@ -114,13 +162,11 @@ export class RoleService {
         userId: user.id,
         before: existingRole.toJSON(),
         requestId,
-        trx,
       });
-    });
+    }
 
     await cacheService.del(`${CACHE_PREFIX}:${id}`);
     await cacheService.invalidatePattern(`${CACHE_PREFIX}:*`);
-    // Invalidate all permission caches (users with this role need refresh)
     await cacheService.invalidatePattern("permissions:*");
   }
 
@@ -133,10 +179,31 @@ export class RoleService {
     const existingRole = await repository.findById(id);
     if (!existingRole) throw HttpError.notFound("Role not found");
 
-    const updatedRole = await sequelize.transaction(async (trx) => {
-      await repository.setPermissions(id, dto.permissionIds, trx);
-      const updated = await repository.findById(id, trx);
-      if (!updated) throw HttpError.notFound("Role not found");
+    let updatedRole: Awaited<ReturnType<typeof repository.findById>>;
+
+    if (env.USE_MYSQL) {
+      updatedRole = await sequelize.transaction(async (trx) => {
+        await repository.setPermissions(id, dto.permissionIds, trx);
+        const updated = await repository.findById(id, trx);
+        if (!updated) throw HttpError.notFound("Role not found");
+
+        await auditService.persist({
+          action: AuditAction.ASSIGN_PERMISSIONS,
+          module: ROLE_MODULE,
+          entityId: id,
+          userId: user.id,
+          before: existingRole.toJSON(),
+          after: updated.toJSON(),
+          requestId,
+          trx,
+        });
+
+        return updated;
+      });
+    } else {
+      await repository.setPermissions(id, dto.permissionIds);
+      updatedRole = await repository.findById(id);
+      if (!updatedRole) throw HttpError.notFound("Role not found");
 
       await auditService.persist({
         action: AuditAction.ASSIGN_PERMISSIONS,
@@ -144,17 +211,13 @@ export class RoleService {
         entityId: id,
         userId: user.id,
         before: existingRole.toJSON(),
-        after: updated.toJSON(),
+        after: updatedRole.toJSON(),
         requestId,
-        trx,
       });
-
-      return updated;
-    });
+    }
 
     await cacheService.del(`${CACHE_PREFIX}:${id}`);
     await cacheService.invalidatePattern(`${CACHE_PREFIX}:*`);
-    // Invalidate permission caches for all users with this role
     await cacheService.invalidatePattern("permissions:*");
 
     return updatedRole;

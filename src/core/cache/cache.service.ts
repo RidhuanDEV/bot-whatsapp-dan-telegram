@@ -39,10 +39,24 @@ export class CacheService {
 
   async invalidatePattern(pattern: string): Promise<void> {
     if (!redis) return;
-    const keys = await redis.keys(this.key(pattern));
-    if (keys.length > 0) {
-      await redis.del(...keys);
-      logger.debug({ pattern, count: keys.length }, "Cache invalidated");
+    // Use SCAN instead of KEYS to avoid blocking the Redis server
+    // on large keyspaces. Iterates in batches of 100.
+    const fullPattern = this.key(pattern);
+    let cursor = "0";
+    let totalDeleted = 0;
+
+    do {
+      const reply = await redis.scan(cursor, "MATCH", fullPattern, "COUNT", 100);
+      cursor = reply[0];
+      const keys = reply[1];
+      if (keys.length > 0) {
+        await redis.del(...keys);
+        totalDeleted += keys.length;
+      }
+    } while (cursor !== "0");
+
+    if (totalDeleted > 0) {
+      logger.debug({ pattern, count: totalDeleted }, "Cache invalidated");
     }
   }
 }

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { receiveTelegramUpdate } from './telegram.controller.js';
+import { webhookRateLimitMiddleware } from '../../core/middleware/rate-limit.middleware.js';
 
 const router = Router();
 
@@ -20,7 +21,7 @@ const router = Router();
  *       200:
  *         description: Update diterima
  */
-router.post('/webhook', receiveTelegramUpdate);
+router.post('/webhook', webhookRateLimitMiddleware, receiveTelegramUpdate);
 
 export const path = '/telegram';
 export default router;

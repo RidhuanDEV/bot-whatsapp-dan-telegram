@@ -1,4 +1,5 @@
 import { PermissionRepository } from "./permission.repository.js";
+import { env } from "../../config/env.js";
 import { sequelize } from "../../config/database.js";
 import { HttpError } from "../../core/errors/http-error.js";
 import { cacheService } from "../../core/cache/cache.service.js";
@@ -46,21 +47,36 @@ export class PermissionService {
     if (existing)
       throw HttpError.conflict(`Permission '${dto.name}' already exists`);
 
-    const permission = await sequelize.transaction(async (trx) => {
-      const created = await repository.create(dto, trx);
+    let permission: Awaited<ReturnType<typeof repository.create>>;
+
+    if (env.USE_MYSQL) {
+      permission = await sequelize.transaction(async (trx) => {
+        const created = await repository.create(dto, trx);
+
+        await auditService.persist({
+          action: AuditAction.CREATE,
+          module: PERMISSION_MODULE,
+          entityId: created.id,
+          userId: user.id,
+          after: created.toJSON(),
+          requestId,
+          trx,
+        });
+
+        return created;
+      });
+    } else {
+      permission = await repository.create(dto);
 
       await auditService.persist({
         action: AuditAction.CREATE,
         module: PERMISSION_MODULE,
-        entityId: created.id,
+        entityId: permission.id,
         userId: user.id,
-        after: created.toJSON(),
+        after: permission.toJSON(),
         requestId,
-        trx,
       });
-
-      return created;
-    });
+    }
 
     await cacheService.invalidatePattern(`${CACHE_PREFIX}:*`);
     return permission;
@@ -82,9 +98,29 @@ export class PermissionService {
       }
     }
 
-    const permission = await sequelize.transaction(async (trx) => {
-      const updated = await repository.update(id, dto, trx);
-      if (!updated) throw HttpError.notFound("Permission not found");
+    let permission: Awaited<ReturnType<typeof repository.update>>;
+
+    if (env.USE_MYSQL) {
+      permission = await sequelize.transaction(async (trx) => {
+        const updated = await repository.update(id, dto, trx);
+        if (!updated) throw HttpError.notFound("Permission not found");
+
+        await auditService.persist({
+          action: AuditAction.UPDATE,
+          module: PERMISSION_MODULE,
+          entityId: id,
+          userId: user.id,
+          before: existingPermission.toJSON(),
+          after: updated.toJSON(),
+          requestId,
+          trx,
+        });
+
+        return updated;
+      });
+    } else {
+      permission = await repository.update(id, dto);
+      if (!permission) throw HttpError.notFound("Permission not found");
 
       await auditService.persist({
         action: AuditAction.UPDATE,
@@ -92,13 +128,10 @@ export class PermissionService {
         entityId: id,
         userId: user.id,
         before: existingPermission.toJSON(),
-        after: updated.toJSON(),
+        after: permission.toJSON(),
         requestId,
-        trx,
       });
-
-      return updated;
-    });
+    }
 
     await cacheService.del(`${CACHE_PREFIX}:${id}`);
     await cacheService.invalidatePattern(`${CACHE_PREFIX}:*`);
@@ -111,8 +144,23 @@ export class PermissionService {
     const existingPermission = await repository.findById(id);
     if (!existingPermission) throw HttpError.notFound("Permission not found");
 
-    await sequelize.transaction(async (trx) => {
-      const deleted = await repository.delete(id, trx);
+    if (env.USE_MYSQL) {
+      await sequelize.transaction(async (trx) => {
+        const deleted = await repository.delete(id, trx);
+        if (!deleted) throw HttpError.notFound("Permission not found");
+
+        await auditService.persist({
+          action: AuditAction.DELETE,
+          module: PERMISSION_MODULE,
+          entityId: id,
+          userId: user.id,
+          before: existingPermission.toJSON(),
+          requestId,
+          trx,
+        });
+      });
+    } else {
+      const deleted = await repository.delete(id);
       if (!deleted) throw HttpError.notFound("Permission not found");
 
       await auditService.persist({
@@ -122,9 +170,8 @@ export class PermissionService {
         userId: user.id,
         before: existingPermission.toJSON(),
         requestId,
-        trx,
       });
-    });
+    }
 
     await cacheService.del(`${CACHE_PREFIX}:${id}`);
     await cacheService.invalidatePattern(`${CACHE_PREFIX}:*`);
