@@ -15,6 +15,7 @@ export class CacheService {
   }
 
   async get<T>(k: string): Promise<T | null> {
+    if (!redis) return null;
     const raw = await redis.get(this.key(k));
     if (!raw) return null;
     try {
@@ -26,15 +27,18 @@ export class CacheService {
   }
 
   async set(k: string, value: unknown, ttl?: number): Promise<void> {
+    if (!redis) return;
     const serialized = JSON.stringify(value);
     await redis.set(this.key(k), serialized, "EX", ttl ?? this.defaultTtl);
   }
 
   async del(k: string): Promise<void> {
+    if (!redis) return;
     await redis.del(this.key(k));
   }
 
   async invalidatePattern(pattern: string): Promise<void> {
+    if (!redis) return;
     const keys = await redis.keys(this.key(pattern));
     if (keys.length > 0) {
       await redis.del(...keys);

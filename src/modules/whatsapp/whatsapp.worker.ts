@@ -7,6 +7,7 @@ import { BOT_TOWERS, BOT_TURBIDITY_THRESHOLD } from '../../constants/botCommands
 import { logger } from '../../core/logger/logger.js';
 import type { MessageJobData } from '../../types/whatsapp.types.js';
 import type { Job } from 'bullmq';
+import { env } from '../../config/env.js';
 
 import { generateAIResponse } from '../../services/ai.service.js';
 
@@ -18,8 +19,8 @@ const HELP_TEXT =
   '• *rangkuman hari ini*\n' +
   '• *status semua tower*';
 
-async function processMessage(job: Job<MessageJobData>): Promise<void> {
-  const { senderPhone, textMessage } = job.data;
+export async function processWhatsAppMessage(jobData: MessageJobData): Promise<void> {
+  const { senderPhone, textMessage } = jobData;
   const text = textMessage.toLowerCase().trim();
 
   let reply = HELP_TEXT;
@@ -104,15 +105,19 @@ async function processMessage(job: Job<MessageJobData>): Promise<void> {
   logger.info({ senderPhone, intent: text.slice(0, 50) }, 'WhatsApp reply sent');
 }
 
-export const whatsappWorker = new Worker<MessageJobData>(QUEUE_NAME, processMessage, {
-  connection: redis,
-  concurrency: 5,
-});
+export const whatsappWorker = env.IS_REDIS_BULLMQ && redis
+  ? new Worker<MessageJobData>(QUEUE_NAME, async (job) => processWhatsAppMessage(job.data), {
+      connection: redis as any,
+      concurrency: 5,
+    })
+  : null;
 
-whatsappWorker.on('failed', (job, err) => {
-  logger.error({ jobId: job?.id, err }, 'WhatsApp worker job failed');
-});
+if (whatsappWorker) {
+  whatsappWorker.on('failed', (job, err) => {
+    logger.error({ jobId: job?.id, err }, 'WhatsApp worker job failed');
+  });
 
-whatsappWorker.on('completed', (job) => {
-  logger.info({ jobId: job.id }, 'WhatsApp worker job completed');
-});
+  whatsappWorker.on('completed', (job) => {
+    logger.info({ jobId: job.id }, 'WhatsApp worker job completed');
+  });
+}

@@ -8,18 +8,20 @@ import type { MessageJobData } from '../types/whatsapp.types.js';
  * Producer: whatsapp.controller.ts (POST /api/webhook)
  * Consumer: whatsapp.worker.ts
  */
-export const messageQueue = new Queue<MessageJobData>('whatsapp-messages', {
-  connection: redis,
-  defaultJobOptions: {
-    attempts: 3,
-    backoff: {
-      type: 'exponential',
-      delay: 2000,
-    },
-    removeOnComplete: { count: 100 },
-    removeOnFail: { count: 50 },
-  },
-});
+export const messageQueue = redis
+  ? new Queue<MessageJobData>('whatsapp-messages', {
+      connection: redis as any,
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: {
+          type: 'exponential',
+          delay: 2000,
+        },
+        removeOnComplete: { count: 100 },
+        removeOnFail: { count: 50 },
+      },
+    })
+  : null;
 
 /**
  * BullMQ queue untuk memproses pesan Telegram secara asynchronous.
@@ -27,15 +29,17 @@ export const messageQueue = new Queue<MessageJobData>('whatsapp-messages', {
  * Producer: telegram.controller.ts (POST /api/telegram/webhook)
  * Consumer: telegram.worker.ts
  */
-export const telegramQueue = new Queue<MessageJobData>('telegram-messages', {
-  connection: redis,
-  defaultJobOptions: {
-    attempts: 3,
-    backoff: {
-      type: 'exponential',
-      delay: 2000,
-    },
-    removeOnComplete: { count: 100 },
-    removeOnFail: { count: 50 },
-  },
-});
+export const telegramQueue = redis
+  ? new Queue<MessageJobData>('telegram-messages', {
+      connection: redis as any,
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: {
+          type: 'exponential',
+          delay: 2000,
+        },
+        removeOnComplete: { count: 100 },
+        removeOnFail: { count: 50 },
+      },
+    })
+  : null;

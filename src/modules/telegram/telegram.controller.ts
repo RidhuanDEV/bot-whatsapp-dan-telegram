@@ -2,6 +2,8 @@ import type { Request, Response, NextFunction } from 'express';
 import { TelegramUpdateSchema } from './telegram.schema.js';
 import { telegramQueue } from '../../queues/message.queue.js';
 import { logger } from '../../core/logger/logger.js';
+import { processTelegramMessage } from './telegram.worker.js';
+import { env } from '../../config/env.js';
 import type { MessageJobData } from '../../types/whatsapp.types.js';
 
 /**
@@ -34,6 +36,13 @@ export async function receiveTelegramUpdate(
     textMessage: message.text,
   };
 
-  await telegramQueue.add('process-message', jobData);
-  logger.info({ chatId: message.chat.id, from: message.from.username }, 'Telegram message job queued');
+  if (env.IS_REDIS_BULLMQ && telegramQueue) {
+    await telegramQueue.add('process-message', jobData);
+    logger.info({ chatId: message.chat.id, from: message.from.username }, 'Telegram message job queued');
+  } else {
+    processTelegramMessage(jobData).catch((err) => {
+      logger.error({ err, chatId: message.chat.id }, 'Error processing Telegram message directly');
+    });
+    logger.info({ chatId: message.chat.id, from: message.from.username }, 'Telegram message being processed directly');
+  }
 }

@@ -8,6 +8,7 @@ import { logger } from '../../core/logger/logger.js';
 import { generateAIResponse } from '../../services/ai.service.js';
 import type { MessageJobData } from '../../types/whatsapp.types.js';
 import type { Job } from 'bullmq';
+import { env } from '../../config/env.js';
 
 const QUEUE_NAME = 'telegram-messages';
 
@@ -32,8 +33,8 @@ function toTelegramHtml(text: string): string {
     .replace(/`(.*?)`/gs, '<code>$1</code>');   // `code` → <code>code</code>
 }
 
-async function processMessage(job: Job<MessageJobData>): Promise<void> {
-  const { senderPhone, textMessage } = job.data;
+export async function processTelegramMessage(jobData: MessageJobData): Promise<void> {
+  const { senderPhone, textMessage } = jobData;
   const chatId = parseInt(senderPhone, 10);
   const text = textMessage.toLowerCase().trim();
 
@@ -119,15 +120,19 @@ async function processMessage(job: Job<MessageJobData>): Promise<void> {
   logger.info({ chatId, intent: text.slice(0, 50) }, 'Telegram reply sent');
 }
 
-export const telegramWorker = new Worker<MessageJobData>(QUEUE_NAME, processMessage, {
-  connection: redis,
-  concurrency: 5,
-});
+export const telegramWorker = env.IS_REDIS_BULLMQ && redis
+  ? new Worker<MessageJobData>(QUEUE_NAME, async (job) => processTelegramMessage(job.data), {
+      connection: redis as any,
+      concurrency: 5,
+    })
+  : null;
 
-telegramWorker.on('failed', (job, err) => {
-  logger.error({ jobId: job?.id, err }, 'Telegram worker job failed');
-});
+if (telegramWorker) {
+  telegramWorker.on('failed', (job, err) => {
+    logger.error({ jobId: job?.id, err }, 'Telegram worker job failed');
+  });
 
-telegramWorker.on('completed', (job) => {
-  logger.info({ jobId: job.id }, 'Telegram worker job completed');
-});
+  telegramWorker.on('completed', (job) => {
+    logger.info({ jobId: job.id }, 'Telegram worker job completed');
+  });
+}

@@ -46,22 +46,26 @@ import { logger } from "../logger/logger.js";
  * - CRUD, validation, lightweight queries, transactional audit
  */
 
-const redisUrl = new URL(env.REDIS_URL);
-const redisDatabase =
-  redisUrl.pathname.length > 1 ? Number(redisUrl.pathname.slice(1)) : undefined;
+const connection: ConnectionOptions | undefined = env.IS_REDIS_BULLMQ && env.REDIS_URL
+  ? (() => {
+      const redisUrl = new URL(env.REDIS_URL);
+      const redisDatabase =
+        redisUrl.pathname.length > 1 ? Number(redisUrl.pathname.slice(1)) : undefined;
 
-const connection: ConnectionOptions = {
-  host: redisUrl.hostname,
-  port: Number(redisUrl.port) || 6379,
-  ...(redisUrl.username
-    ? { username: decodeURIComponent(redisUrl.username) }
-    : {}),
-  ...(redisUrl.password
-    ? { password: decodeURIComponent(redisUrl.password) }
-    : {}),
-  ...(Number.isFinite(redisDatabase) ? { db: redisDatabase } : {}),
-  ...(redisUrl.protocol === "rediss:" ? { tls: {} } : {}),
-};
+      return {
+        host: redisUrl.hostname,
+        port: Number(redisUrl.port) || 6379,
+        ...(redisUrl.username
+          ? { username: decodeURIComponent(redisUrl.username) }
+          : {}),
+        ...(redisUrl.password
+          ? { password: decodeURIComponent(redisUrl.password) }
+          : {}),
+        ...(Number.isFinite(redisDatabase) ? { db: redisDatabase } : {}),
+        ...(redisUrl.protocol === "rediss:" ? { tls: {} } : {}),
+      };
+    })()
+  : undefined;
 
 const DEFAULT_JOB_OPTIONS = {
   attempts: 3,
@@ -96,7 +100,11 @@ function assertQueueName(name: string): void {
  * Queue creation is deferred until first use so the foundation stays cheap when
  * the application does not enqueue any jobs.
  */
-export function getQueue(name: string): Queue {
+export function getQueue(name: string): Queue | null {
+  if (!connection) {
+    logger.warn({ queue: name }, "Queue requested but Redis/BullMQ is disabled");
+    return null;
+  }
   assertQueueName(name);
 
   let queue = queues.get(name);
@@ -122,7 +130,11 @@ export function registerWorker<T = unknown>(
   name: string,
   processor: Processor<T>,
   concurrency = 5,
-): Worker<T> {
+): Worker<T> | null {
+  if (!connection) {
+    logger.warn({ queue: name }, "Worker registration skipped: Redis/BullMQ is disabled");
+    return null;
+  }
   assertQueueName(name);
   if (workers.has(name)) {
     throw new Error(`Worker "${name}" is already registered`);
@@ -172,12 +184,17 @@ export async function addJob<T>(
   jobName: string,
   data: T,
   options: JobsOptions = {},
-): Promise<Job<T>> {
+): Promise<Job<T> | null> {
+  if (!connection) {
+    logger.warn({ queue: queueName }, "addJob called but Redis/BullMQ is disabled");
+    return null;
+  }
   assertQueueName(queueName);
   if (jobName.trim().length === 0) {
     throw new Error("Job name must not be empty");
   }
   const queue = getQueue(queueName);
+  if (!queue) return null;
   const job = await queue.add(jobName, data, options);
   logger.info({ queue: queueName, jobId: job.id, jobName }, "Job enqueued");
   return job;

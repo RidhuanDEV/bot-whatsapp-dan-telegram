@@ -2,6 +2,8 @@ import type { Request, Response, NextFunction } from 'express';
 import { WebhookSchema } from './whatsapp.schema.js';
 import { messageQueue } from '../../queues/message.queue.js';
 import { logger } from '../../core/logger/logger.js';
+import { processWhatsAppMessage } from './whatsapp.worker.js';
+import { env } from '../../config/env.js';
 import type { MessageJobData } from '../../types/whatsapp.types.js';
 
 /**
@@ -53,8 +55,16 @@ export async function receiveMessage(
             senderPhone: msg.from,
             textMessage: msg.text.body,
           };
-          await messageQueue.add('process-message', jobData);
-          logger.info({ from: msg.from }, 'Message job queued');
+          if (env.IS_REDIS_BULLMQ && messageQueue) {
+            await messageQueue.add('process-message', jobData);
+            logger.info({ from: msg.from }, 'Message job queued');
+          } else {
+            // Process immediately in background
+            processWhatsAppMessage(jobData).catch((err) => {
+              logger.error({ err, from: msg.from }, 'Error processing message directly');
+            });
+            logger.info({ from: msg.from }, 'Message being processed directly');
+          }
         }
       }
     }

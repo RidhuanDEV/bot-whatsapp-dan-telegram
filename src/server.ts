@@ -17,14 +17,22 @@ async function bootstrap(): Promise<void> {
 
   if (env.WHATSAPP_BOT) {
     const { whatsappWorker } = await import("./modules/whatsapp/whatsapp.worker.js");
-    activeWorkers.push(whatsappWorker);
-    logger.info("WhatsApp Bot worker started");
+    if (whatsappWorker) {
+      activeWorkers.push(whatsappWorker);
+      logger.info("WhatsApp Bot worker started");
+    } else {
+      logger.info("WhatsApp Bot running in synchronous mode (No Worker)");
+    }
   }
 
   if (env.TELEGRAM_BOT) {
     const { telegramWorker } = await import("./modules/telegram/telegram.worker.js");
-    activeWorkers.push(telegramWorker);
-    logger.info("Telegram Bot worker started");
+    if (telegramWorker) {
+      activeWorkers.push(telegramWorker);
+      logger.info("Telegram Bot worker started");
+    } else {
+      logger.info("Telegram Bot running in synchronous mode (No Worker)");
+    }
   }
 
   if (!env.WHATSAPP_BOT && !env.TELEGRAM_BOT) {
@@ -42,7 +50,9 @@ async function bootstrap(): Promise<void> {
       await Promise.all(activeWorkers.map((w) => w.close()));
       await closeQueues();
       await sequelize.close();
-      redis.disconnect();
+      if (redis) {
+        redis.disconnect();
+      }
       logger.info("Server shut down");
       process.exit(0);
     });

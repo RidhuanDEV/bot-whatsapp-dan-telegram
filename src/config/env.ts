@@ -8,7 +8,8 @@ const booleanString = z.string().optional().transform((val) => val === 'true');
 const envSchema = z.object({
   PORT: z.coerce.number().default(3000),
   DATABASE_URL: z.string().min(1),
-  REDIS_URL: z.string().min(1),
+  IS_REDIS_BULLMQ: booleanString,
+  REDIS_URL: z.string().optional(),
   JWT_SECRET: z.string().min(32),
   NODE_ENV: z
     .enum(["development", "production", "test"])
@@ -58,6 +59,13 @@ if (env.WHATSAPP_BOT) {
 if (env.TELEGRAM_BOT) {
   if (!env.TELEGRAM_BOT_TOKEN) {
     console.error('[env] TELEGRAM_BOT=true but missing required variable: TELEGRAM_BOT_TOKEN');
+    process.exit(1);
+  }
+}
+
+if (env.IS_REDIS_BULLMQ) {
+  if (!env.REDIS_URL) {
+    console.error('[env] IS_REDIS_BULLMQ=true but missing required variable: REDIS_URL');
     process.exit(1);
   }
 }

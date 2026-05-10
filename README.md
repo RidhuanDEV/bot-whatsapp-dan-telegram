@@ -77,6 +77,7 @@ src/
    **Bot Toggles** (Enable one or both):
    - `WHATSAPP_BOT`: Set to `true` to enable WhatsApp.
    - `TELEGRAM_BOT`: Set to `true` to enable Telegram.
+   - `IS_REDIS_BULLMQ`: Set to `true` to use Redis/BullMQ (Required for high performance). Set to `false` for Serverless/Vercel (In-memory fallback).
 
    **WhatsApp Cloud API** (Required if WHATSAPP_BOT=true):
    - `META_VERIFY_TOKEN`: Your custom string (e.g., `mySecretVerifyToken123`).
@@ -169,9 +170,29 @@ In development mode, you will use `ngrok` to expose your local server to Meta.
 
 ---
 
-### Part 4: Production Deployment 🔒
+### Part 5: Vercel Deployment (Serverless) ☁️
 
-In production, security is strictly enforced. For WhatsApp, the application uses `META_APP_SECRET` to calculate an HMAC-SHA256 hash of every incoming request and compares it against the `X-Hub-Signature-256` header sent by Meta. **If the signature is missing or invalid, the request is immediately rejected with `401 Unauthorized`.**
+Since Vercel uses Serverless Functions, long-running processes like BullMQ Workers won't work. We have implemented a fallback mode.
+
+1.  **Configure `.env` on Vercel**:
+    - `IS_REDIS_BULLMQ`: Set to `false` (Wajib).
+    - `REDIS_URL`: Kosongkan saja.
+    - `NODE_ENV`: `production`.
+    - Masukkan semua token Meta/Telegram dan Database URL.
+
+2.  **Vercel Settings**:
+    - **Build Command**: `npm run build`
+    - **Output Directory**: Default (Vercel akan mendeteksi entry point)
+    - **Install Command**: `npm install`
+
+3.  **Project Configuration**:
+    Pastikan `vercel.json` (jika ada) sudah mengarah ke `dist/server.js` atau gunakan Vercel for Express integration.
+
+---
+
+### Part 6: Production Deployment (Railway/VPS) 🔒
+
+In production with `IS_REDIS_BULLMQ=true`, security and performance are strictly enforced.
 
 1. **Build the Application**:
    Transpile the TypeScript codebase into optimized JavaScript.
@@ -183,7 +204,8 @@ In production, security is strictly enforced. For WhatsApp, the application uses
    Ensure your `.env` on the production server has the correct mode and actual credentials:
    ```env
    NODE_ENV=production
-   # Ensure all tokens and App Secrets are configured properly
+   IS_REDIS_BULLMQ=true
+   REDIS_URL=redis://your-redis-url
    ```
 
 3. **Start the Production Server**:
